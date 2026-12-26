@@ -13,7 +13,7 @@ NYql::NDqProto::TDqTaskStats TaskStats(ui64 taskId) {
 }
 
 void Report(TStageExecutionStats& stage, ui32 nodeId, ui64 taskId, NYql::NDqProto::EComputeState state) {
-    stage.UpdateStats(nodeId, TaskStats(taskId), state, 0, 0);
+    stage.UpdateStats(nodeId, TaskStats(taskId), state, 0, 0, 0);
 }
 
 TStageExecutionStats PreparedStage(ui32 taskCount) {
@@ -30,7 +30,7 @@ TStageExecutionStats PreparedStage(ui32 taskCount) {
 
 Y_UNIT_TEST_SUITE(KqpExecuterStats) {
 
-    Y_UNIT_TEST(CurrentMemoryUsage) {
+    Y_UNIT_TEST(CurrentAndPeakMemoryUsage) {
         TQueryExecutionStats query(Ydb::Table::QueryStatsCollection::STATS_COLLECTION_PROFILE, nullptr, nullptr, 0);
         auto& stage = query.StageStats[1];
         stage = PreparedStage(2);
@@ -38,10 +38,10 @@ Y_UNIT_TEST_SUITE(KqpExecuterStats) {
         stage.SetHistorySampleCount(32);
         node.SetHistorySampleCount(32);
 
-        auto report = [&](ui64 taskId, ui64 bytes) {
+        auto report = [&](ui64 taskId, ui64 bytes, ui64 peakBytes) {
             auto task = TaskStats(taskId);
-            stage.UpdateStats(7, task, NYql::NDqProto::COMPUTE_STATE_EXECUTING, bytes, 0);
-            node.UpdateStats(task, NYql::NDqProto::COMPUTE_STATE_EXECUTING, bytes);
+            stage.UpdateStats(7, task, NYql::NDqProto::COMPUTE_STATE_EXECUTING, bytes, peakBytes, 0);
+            node.UpdateStats(task, NYql::NDqProto::COMPUTE_STATE_EXECUTING, bytes, peakBytes);
         };
         auto check = [&](ui64 bytes, ui64 minMB, ui64 maxMB) {
             TAggExecStat metrics;
@@ -59,15 +59,20 @@ Y_UNIT_TEST_SUITE(KqpExecuterStats) {
             }
         };
 
-        report(1, 2_MB);
-        report(2, 4_MB);
+        report(1, 2_MB, 2_MB);
+        report(2, 4_MB, 4_MB);
         check(6_MB, 2, 4);
-        report(1, 8_MB);
+        report(1, 8_MB, 8_MB);
         check(12_MB, 4, 8);
-        report(1, 1_MB + 512_KB);
+        report(1, 1_MB + 512_KB, 8_MB);
         check(5_MB + 512_KB, 1, 4);
-        report(1, 0); // Missing measurements leave the last reading intact.
-        check(5_MB + 512_KB, 1, 4);
+
+        for (auto* peak : {&stage.MaxMemoryUsage, &node.MaxMemoryUsage}) {
+            NYql::NDqProto::TDqStatsAggr stats;
+            peak->ExportAggStats(stats);
+            UNIT_ASSERT_VALUES_EQUAL(stats.GetSum(), 12_MB);
+            UNIT_ASSERT(stats.GetHistory().empty());
+        }
     }
 
     Y_UNIT_TEST(StageNodeCountedOnFirstReport) {

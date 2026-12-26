@@ -9,8 +9,6 @@
 #include <yql/essentials/public/issue/protos/issue_severity.pb.h>
 #include <yql/essentials/public/issue/yql_issue_message.h>
 
-#include <util/generic/size_literals.h>
-
 namespace NFq {
 
 using TAggregates = std::map<TString, std::optional<ui64>>;
@@ -308,6 +306,8 @@ void WriteNamedNode(NYson::TYsonWriter& writer, const NJson::TJsonValue& node, c
                         totals.EgressBytes.Add(*sum);
                     } else if (name == "EgressRows") {
                         totals.EgressRows.Add(*sum);
+                    } else if (name == "MaxMemoryUsage") {
+                        totals.MaxMemoryUsage.Add(*sum);
                     } else if (name == "CpuTimeUs") {
                         totals.CpuTimeUs.Add(*sum);
                     } else if (name == "SourceCpuTimeUs") {
@@ -419,17 +419,6 @@ void WriteNamedNode(NYson::TYsonWriter& writer, const NJson::TJsonValue& node, c
     }
 }
 
-// The FQ statistics format uses bytes, including its legacy MaxMemoryUsage key.
-static std::optional<ui64> GetStageMemoryBytes(const NJson::TJsonValue& stats) {
-    if (auto* sum = stats.GetValueByPath("MemoryUsageMB.Sum")) {
-        return sum->GetIntegerSafe() * 1_MB;
-    }
-    if (auto* sum = stats.GetValueByPath("MaxMemoryUsage.Sum")) {
-        return sum->GetIntegerSafe();
-    }
-    return {};
-}
-
 void EnumeratePlans(NYson::TYsonWriter& writer, const NJson::TJsonValue& value, ui32& stageViewIndex, TTotalStatistics& totals) {
     if (auto* subNode = value.GetValueByPath("Plans")) {
         for (const auto& plan : subNode->GetArray()) {
@@ -452,9 +441,6 @@ void EnumeratePlans(NYson::TYsonWriter& writer, const NJson::TJsonValue& value, 
 
         writer.OnKeyedItem(builder);
         writer.OnBeginMap();
-        if (auto bytes = GetStageMemoryBytes(*statNode)) {
-            totals.MaxMemoryUsage.Add(*bytes);
-        }
         WriteNamedNode(writer, *statNode, "", totals);
         writer.OnEndMap();
     }
@@ -892,10 +878,11 @@ void EnumeratePlansV2(NYson::TYsonWriter& writer, const NJson::TJsonValue& value
         }
         WriteAggregates(writer, aggregates);
         MergeAggregates(totals.Aggregates, aggregates);
-        if (auto bytes = GetStageMemoryBytes(*statNode)) {
-            totals.MaxMemoryUsage.Add(*bytes);
+        if (auto* subNode = statNode->GetValueByPath("MaxMemoryUsage.Sum")) {
+            auto sum = subNode->GetIntegerSafe();
+            totals.MaxMemoryUsage.Add(sum);
             writer.OnKeyedItem("mem");
-            writer.OnInt64Scalar(*bytes);
+            writer.OnInt64Scalar(sum);
         }
         if (auto* subNode = statNode->GetValueByPath("CpuTimeUs.Sum")) {
             auto sum = subNode->GetIntegerSafe();

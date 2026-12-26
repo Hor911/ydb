@@ -991,6 +991,9 @@ TString AddExecStatsToTxPlan(const TString& txPlanJson, const NYql::NDqProto::TD
                 if ((*stat)->GetMemoryUsageMB().GetCnt()) {
                     FillAggrStat(stats, (*stat)->GetMemoryUsageMB(), "MemoryUsageMB", /* keepZero */ true);
                 }
+                if ((*stat)->HasMaxMemoryUsage()) {
+                    FillAggrStat(stats, (*stat)->GetMaxMemoryUsage(), "MaxMemoryUsage");
+                }
                 if ((*stat)->HasSpillingComputeBytes()) {
                     FillAggrStat(stats, (*stat)->GetSpillingComputeBytes(), "SpillingComputeBytes");
                 }
@@ -1232,6 +1235,7 @@ TString AddExecStatsToTxPlan(const TString& txPlanJson, const NYql::NDqProto::TD
                     if (node.GetMemoryUsageMB().GetCnt()) {
                         FillAggrStat(nodeInfo, node.GetMemoryUsageMB(), "MemoryUsageMB", /* keepZero */ true);
                     }
+                    FillAggrStat(nodeInfo, node.GetMaxMemoryUsage(), "MaxMemoryUsage");
                     FillAggrStat(nodeInfo, node.GetInputBytes(), "InputBytes");
                     FillAggrStat(nodeInfo, node.GetOutputBytes(), "OutputBytes");
                     FillAggrStat(nodeInfo, node.GetResultBytes(), "ResultBytes");
